@@ -1,5 +1,7 @@
+ARG PYTHON_VERSION=3.13
+
 # ===== Stage 1: Builder =====
-FROM python:3.10-slim AS builder
+FROM python:${PYTHON_VERSION}-slim AS builder
 
 ARG DEBIAN_FRONTEND=noninteractive
 ENV TZ='Europe/Oslo'
@@ -17,7 +19,7 @@ COPY requirements.txt /taafis
 RUN pip wheel --wheel-dir=/wheels -r requirements.txt
 
 # ===== Stage 2: Debian-slim runtime =====
-FROM python:3.10-slim
+FROM python:${PYTHON_VERSION}-slim
 
 ARG DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y tzdata \
