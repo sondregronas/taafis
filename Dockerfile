@@ -1,40 +1,29 @@
 ARG PYTHON_VERSION=3.13
 
-# ===== Stage 1: Builder =====
-FROM python:${PYTHON_VERSION}-slim AS builder
+# Install wheels on the build host so ARMv7 needs no emulated commands.
+FROM --platform=$BUILDPLATFORM python:${PYTHON_VERSION}-slim AS builder
+COPY requirements.txt .
+ARG BUILDPLATFORM
+ARG TARGETPLATFORM
+RUN if [ "$BUILDPLATFORM" != "$TARGETPLATFORM" ]; then \
+        case "$TARGETPLATFORM" in \
+            linux/amd64) arch=x86_64 ;; \
+            linux/arm64|linux/arm64/v8) arch=aarch64 ;; \
+            linux/arm/v7) arch=armv7l ;; \
+            *) echo "Unsupported cross-build target: $TARGETPLATFORM" >&2; exit 1 ;; \
+        esac; \
+        set -- --platform "manylinux_2_28_$arch" --platform "manylinux2014_$arch"; \
+    fi && \
+    pip install --no-cache-dir --only-binary=:all: "$@" --target=/packages -r requirements.txt
 
-ARG DEBIAN_FRONTEND=noninteractive
-ENV TZ='Europe/Oslo'
-
-RUN apt-get update && apt-get install -y \
-        tzdata \
-        build-essential \
-    && rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
-
-RUN pip install --upgrade pip setuptools wheel
-
-WORKDIR /taafis
-
-COPY requirements.txt /taafis
-RUN pip wheel --wheel-dir=/wheels -r requirements.txt
-
-# ===== Stage 2: Debian-slim runtime =====
 FROM python:${PYTHON_VERSION}-slim
-
-ARG DEBIAN_FRONTEND=noninteractive
-RUN apt-get update && apt-get install -y tzdata \
-    && rm -rf /var/lib/apt/lists/*
-
 ENV TZ='Europe/Oslo'
 ENV WEBHOOK_SECRET='secret'
+ENV PYTHONPATH=/packages
+ENV PATH="/packages/bin:$PATH"
 
+COPY --from=builder /packages /packages
 WORKDIR /taafis
-COPY --from=builder /taafis /taafis
-COPY --from=builder /wheels /wheels
-
-RUN pip install --upgrade pip setuptools wheel \
-    && pip install --no-index --find-links=/wheels -r requirements.txt
-
 COPY . /taafis
 
 EXPOSE 8000
